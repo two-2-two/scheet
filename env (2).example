@@ -1,2 +1,0 @@
-// Єдина серверна функція Vercel: усі запити /api/* і сторінка проходять сюди (див. vercel.json).
-module.exports = require('../lib/app');
