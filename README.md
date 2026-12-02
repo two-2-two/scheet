@@ -689,18 +689,44 @@ async function startServer(){
   }
   S.me=me.user;S.appRole=me.user.role;S.needLogin=false;S.setup=false;S.authReady=true;
   await loadServerData();
-  openEvents();
+  if(me.live==='poll')startPolling(me.pollMs);else openEvents();
   if(S.appRole==='admin')loadUsers();
 }
 async function loadServerData(){
   try{
-    const d=await api('GET','api/data');
-    const withIds=o=>{const r={};Object.entries(o||{}).forEach(([id,v])=>{r[id]={...v,id}});return r};
-    S.orders=withIds(d.docs.orders);S.nodes=withIds(d.docs.nodes);S.parts=withIds(d.docs.parts);
-    S.settings=Object.assign({shift:11,cap:{}},(d.docs.settings||{}).main||{});
-    S.rev=d.rev;S.loaded=true;S.err=null;
+    applyFull(await api('GET','api/data'));S.loaded=true;S.err=null;
   }catch(e){if(e.status===401){S.needLogin=true}else S.err='Не вдалося завантажити дані'}
   render();
+}
+function applyFull(d){
+  const withIds=o=>{const r={};Object.entries(o||{}).forEach(([id,v])=>{r[id]={...v,id}});return r};
+  S.orders=withIds(d.docs.orders);S.nodes=withIds(d.docs.nodes);S.parts=withIds(d.docs.parts);
+  S.settings=Object.assign({shift:11,cap:{}},(d.docs.settings||{}).main||{});
+  S.rev=d.rev;S.epoch=d.epoch;
+}
+function applyChange(c){
+  const path=c.coll+'/'+c.id;const qq=queues.get(path);
+  if(qq&&(qq.running||qq.next!==undefined))return false;          // свою незбережену зміну не перетираємо
+  if(c.coll==='settings'){if(c.id==='main')S.settings=Object.assign({shift:11,cap:{}},c.data||{})}
+  else if(S[c.coll]){if(c.data===null)delete S[c.coll][c.id];else S[c.coll][c.id]={...c.data,id:c.id}}
+  return true;
+}
+let pollT=null,pollBusy=false,pollVis=false;
+function startPolling(ms){
+  clearInterval(pollT);
+  const tick=async()=>{
+    if(pollBusy||document.hidden||S.needLogin||S.mode!=='server')return;
+    pollBusy=true;
+    try{
+      const d=await api('GET','api/data?since='+(S.rev||0)+'&epoch='+encodeURIComponent(S.epoch||''));
+      if(S.err==='Немає зв’язку з сервером'){S.err=null;setStatus()}
+      if(d.docs){applyFull(d);render()}
+      else{let ch=false;d.changes.forEach(c=>{if(applyChange(c))ch=true});S.rev=d.rev;if(ch)scheduleRender(()=>render())}
+    }catch(e){if(e.status===401){S.needLogin=true;S.me=null;S.appRole=null;render()}else{S.err='Немає зв’язку з сервером';setStatus()}}
+    finally{pollBusy=false}
+  };
+  pollT=setInterval(tick,Math.max(1500,ms||3000));
+  if(!pollVis){pollVis=true;document.addEventListener('visibilitychange',()=>{if(!document.hidden&&pollT)tick()})}
 }
 function openEvents(){
   if(ES)ES.close();
@@ -708,11 +734,7 @@ function openEvents(){
   ES.addEventListener('hello',e=>{const d=JSON.parse(e.data);if(S.err==='Немає зв’язку з сервером'){S.err=null;setStatus()}if(S.rev!=null&&d.rev!==S.rev)loadServerData()});
   ES.addEventListener('change',e=>{
     const c=JSON.parse(e.data);S.rev=c.rev;
-    const path=c.coll+'/'+c.id;const qq=queues.get(path);
-    if(qq&&(qq.running||qq.next!==undefined))return;          // свою незбережену зміну не перетираємо
-    if(c.coll==='settings'){if(c.id==='main')S.settings=Object.assign({shift:11,cap:{}},c.data||{})}
-    else if(S[c.coll]){if(c.data===null)delete S[c.coll][c.id];else S[c.coll][c.id]={...c.data,id:c.id}}
-    scheduleRender(()=>render());
+    if(applyChange(c))scheduleRender(()=>render());
   });
   ES.addEventListener('reload',()=>loadServerData());
   ES.onerror=()=>{if(ES.readyState===2){setTimeout(openEvents,3000)}S.err='Немає зв’язку з сервером';setStatus()};
@@ -1288,7 +1310,7 @@ function renderLogin(){
   });
 }
 function logout(){
-  if(S.mode==='server'){api('POST','api/logout').catch(()=>{}).finally(()=>{if(ES){ES.close();ES=null}S.me=null;S.appRole=null;S.needLogin=true;S.setup=false;S.orders={};S.nodes={};S.parts={};S.accounts={};render()});return}
+  if(S.mode==='server'){api('POST','api/logout').catch(()=>{}).finally(()=>{if(ES){ES.close();ES=null}clearInterval(pollT);pollT=null;S.me=null;S.appRole=null;S.needLogin=true;S.setup=false;S.orders={};S.nodes={};S.parts={};S.accounts={};render()});return}
   lsSet('session',null);checkSession();perms();render()}
 
 // ===== users & roles =====

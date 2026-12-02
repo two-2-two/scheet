@@ -1,0 +1,19 @@
+{
+  "name": "tokarka-cnc",
+  "version": "2.0.0",
+  "description": "Планування токарних робіт на станках ЧПУ (С1, С2, Сторожук) — версія для Vercel + PostgreSQL (Neon)",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "node dev/local.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.1"
+  },
+  "devDependencies": {
+    "pg": "8.16.3"
+  },
+  "license": "UNLICENSED"
+}
