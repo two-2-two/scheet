@@ -1,0 +1,16 @@
+services:
+  tokarka:
+    build: .
+    container_name: tokarka-cnc
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - tokarka-data:/data
+
+volumes:
+  tokarka-data:
